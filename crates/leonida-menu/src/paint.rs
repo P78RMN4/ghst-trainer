@@ -51,6 +51,56 @@ impl Fonts {
             scale,
         }
     }
+
+    /// Rasterises (once per face/size) every non-ASCII glyph the view will
+    /// draw, so the Chinese labels never fall back to `?`. Called before
+    /// each paint while the menu is open.
+    pub fn ensure(&mut self, view: &crate::model::View) {
+        let mut texts: Vec<&str> = vec![&view.caption, &view.counter, &view.footer];
+        if let Some(crumb) = &view.crumb {
+            texts.push(crumb);
+        }
+        for row in &view.rows {
+            texts.push(&row.label);
+            if let Some(chip) = &row.chip {
+                texts.push(chip);
+            }
+        }
+        if let Some(search) = &view.search {
+            texts.push(&search.query);
+            texts.push(search.noun);
+        }
+        if let Some(preview) = &view.preview {
+            texts.push(&preview.caption);
+        }
+        for tab in &view.tabs {
+            texts.push(tab.name);
+        }
+        // Fixed Chinese strings built dynamically inside the painter (search hint, empty
+        // state, no-picture title and the key legend): warm their glyphs here because they
+        // are not reachable through the View.
+        texts.push("输入文字搜索载具武器（共项），。“”");
+        texts.push("没有匹配的");
+        texts.push("无图片");
+        texts.push("移动 选择 返回 切换标签页");
+        Fonts::warm(&mut self.display, Face::Display, &texts);
+        Fonts::warm(&mut self.body, Face::Body, &texts);
+        Fonts::warm(&mut self.help, Face::Body, &texts);
+        Fonts::warm(&mut self.bold, Face::Bold, &texts);
+    }
+
+    fn warm(atlas: &mut Atlas, face: Face, texts: &[&str]) {
+        for text in texts {
+            for c in text.chars() {
+                if u32::from(c) <= 126 || atlas.has_extra(c) {
+                    continue;
+                }
+                if let Some(glyph) = crate::gdi::extra_glyph(face, atlas.px, c) {
+                    atlas.put_extra(c, glyph);
+                }
+            }
+        }
+    }
 }
 
 /// Animation clocks the painter and the overlay read. View equality does not include these.
@@ -729,7 +779,7 @@ fn draw_preview(
         None => {
             c.rrect_fill(wx, wy, ww, wh, f(8.0), fade(T.ink_deep, 0.6));
             c.rrect_outline(wx, wy, ww, wh, f(8.0), one, fade(T.edge, 0.9));
-            let title = "No picture";
+            let title = "无图片";
             let path = trunc(&fonts.help, &crate::picture::shown_path(pv.kind, &pv.key), (ww - f(24.0)) as i32);
             let th = cap_top(&fonts.bold);
             let ph = cap_top(&fonts.help);
@@ -1003,17 +1053,20 @@ fn draw_chrome(
 }
 
 fn tab_icon(name: &str) -> &'static str {
+    // The tab titles are localised to Chinese; match those (and keep the
+    // original English names as a fallback) so each tab gets its own icon
+    // instead of falling through to the player bust.
     match name {
-        "Player" => "player",
-        "Character" => "character",
-        "Weapons" => "weapons",
-        "Vehicles" => "vehicles",
-        "Motorbikes" => "motorbikes",
-        "Boats" => "boats",
-        "Aircraft" => "aircraft",
-        "Teleport" => "teleport",
-        "World" => "world",
-        "Settings" => "settings",
+        "Player" | "玩家" => "player",
+        "Character" | "角色" => "character",
+        "Weapons" | "武器" => "weapons",
+        "Vehicles" | "车辆" => "vehicles",
+        "Motorbikes" | "摩托车" => "motorbikes",
+        "Boats" | "船只" => "boats",
+        "Aircraft" | "飞行器" => "aircraft",
+        "Teleport" | "传送" => "teleport",
+        "World" | "世界" => "world",
+        "Settings" | "设置" => "settings",
         _ => "player",
     }
 }
@@ -1251,7 +1304,8 @@ fn draw_search(
     let tx = (fx + f(40.0)).round() as i32;
     let ty = (fy + f(23.0)).round() as i32;
     if sv.query.is_empty() {
-        let hint = format!("Type to search {} {}", sv.total, sv.noun);
+        let noun_zh = if sv.noun == "weapons" { "武器" } else { "载具" };
+        let hint = format!("输入文字搜索{}（共 {} 项）", noun_zh, sv.total);
         c.text(
             &fonts.body,
             tx + f(4.0).round() as i32,
@@ -1315,11 +1369,11 @@ fn draw_empty(
     // x-shaped eyes: overdraw the default eyes by painting after, using a slightly larger ghost then...
     // The ghost helper already draws eyes in ink-bot; fade mist body is enough.
     let q = view.search.as_ref().map(|s| s.query.as_str()).unwrap_or("");
-    let noun = view.search.as_ref().map(|s| s.noun).unwrap_or("models");
-    let noun = noun.trim_end_matches('s');
+    let raw_noun = view.search.as_ref().map(|s| s.noun).unwrap_or("models");
+    let noun = if raw_noun == "weapons" { "武器" } else { "载具" };
     let title = {
         let inner = trunc(&fonts.body, q, f(200.0) as i32);
-        format!("No {noun} matches \"{inner}\"")
+        format!("没有匹配“{inner}”的{noun}")
     };
     let tw = fonts.body.measure(&title);
     c.text(
@@ -2037,9 +2091,9 @@ fn draw_hints(
                 x = label_hint(c, fonts, x, cy, "Type", s) + f(10.0);
                 x = keycap(c, fonts, x, cy, "", Some('u'), s, &stroke);
                 x = keycap(c, fonts, x, cy, "", Some('d'), s, &stroke) + f(6.0);
-                x = label_hint(c, fonts, x, cy, "Move", s) + f(10.0);
+                x = label_hint(c, fonts, x, cy, "移动", s) + f(10.0);
                 x = keycap(c, fonts, x, cy, "Enter", None, s, &stroke) + f(6.0);
-                x = label_hint(c, fonts, x, cy, "Select", s) + f(10.0);
+                x = label_hint(c, fonts, x, cy, "选择", s) + f(10.0);
                 x = keycap(c, fonts, x, cy, "Bksp", None, s, &stroke) + f(6.0);
                 label_hint(c, fonts, x, cy, "Erase", s);
             }
@@ -2048,20 +2102,20 @@ fn draw_hints(
                 x = keycap(c, fonts, x, cy, "", Some('r'), s, &stroke) + f(6.0);
                 x = label_hint(c, fonts, x, cy, "Adjust", s) + f(10.0);
                 x = keycap(c, fonts, x, cy, "Bksp", None, s, &stroke) + f(6.0);
-                x = label_hint(c, fonts, x, cy, "Back", s) + f(10.0);
+                x = label_hint(c, fonts, x, cy, "返回", s) + f(10.0);
                 x = keycap(c, fonts, x, cy, "Tab", None, s, &stroke) + f(6.0);
-                label_hint(c, fonts, x, cy, "Tabs", s);
+                label_hint(c, fonts, x, cy, "标签", s);
             }
             HintMode::List => {
                 x = keycap(c, fonts, x, cy, "", Some('u'), s, &stroke);
                 x = keycap(c, fonts, x, cy, "", Some('d'), s, &stroke) + f(6.0);
-                x = label_hint(c, fonts, x, cy, "Move", s) + f(10.0);
+                x = label_hint(c, fonts, x, cy, "移动", s) + f(10.0);
                 x = keycap(c, fonts, x, cy, "Enter", None, s, &stroke) + f(6.0);
-                x = label_hint(c, fonts, x, cy, "Select", s) + f(10.0);
+                x = label_hint(c, fonts, x, cy, "选择", s) + f(10.0);
                 x = keycap(c, fonts, x, cy, "Bksp", None, s, &stroke) + f(6.0);
-                x = label_hint(c, fonts, x, cy, "Back", s) + f(10.0);
+                x = label_hint(c, fonts, x, cy, "返回", s) + f(10.0);
                 x = keycap(c, fonts, x, cy, "Tab", None, s, &stroke) + f(6.0);
-                label_hint(c, fonts, x, cy, "Tabs", s);
+                label_hint(c, fonts, x, cy, "标签", s);
             }
         }
     } else {
@@ -2070,21 +2124,21 @@ fn draw_hints(
                 x = dpad(c, x, cy, true, s) + f(6.0);
                 x = label_hint(c, fonts, x, cy, "Adjust", s) + f(10.0);
                 x = padbtn(c, fonts, x, cy, 'B', s) + f(6.0);
-                x = label_hint(c, fonts, x, cy, "Back", s) + f(10.0);
+                x = label_hint(c, fonts, x, cy, "返回", s) + f(10.0);
                 x = pill(c, fonts, x, cy, "LB", s) + f(3.0);
                 x = pill(c, fonts, x, cy, "RB", s) + f(6.0);
-                label_hint(c, fonts, x, cy, "Tabs", s);
+                label_hint(c, fonts, x, cy, "标签", s);
             }
             _ => {
                 x = dpad(c, x, cy, false, s) + f(6.0);
-                x = label_hint(c, fonts, x, cy, "Move", s) + f(10.0);
+                x = label_hint(c, fonts, x, cy, "移动", s) + f(10.0);
                 x = padbtn(c, fonts, x, cy, 'A', s) + f(6.0);
-                x = label_hint(c, fonts, x, cy, "Select", s) + f(10.0);
+                x = label_hint(c, fonts, x, cy, "选择", s) + f(10.0);
                 x = padbtn(c, fonts, x, cy, 'B', s) + f(6.0);
-                x = label_hint(c, fonts, x, cy, "Back", s) + f(10.0);
+                x = label_hint(c, fonts, x, cy, "返回", s) + f(10.0);
                 x = pill(c, fonts, x, cy, "LB", s) + f(3.0);
                 x = pill(c, fonts, x, cy, "RB", s) + f(6.0);
-                label_hint(c, fonts, x, cy, "Tabs", s);
+                label_hint(c, fonts, x, cy, "标签", s);
             }
         }
     }

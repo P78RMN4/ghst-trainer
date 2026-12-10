@@ -307,6 +307,10 @@ impl App {
         if self.fonts.as_ref().is_none_or(|f| f.scale != scale) {
             self.fonts = Some(Fonts::new(&*self.source, scale));
         }
+        // Lazily rasterise the CJK glyphs this view needs before painting.
+        if let Some(fonts) = self.fonts.as_mut() {
+            fonts.ensure(&view);
+        }
         let anim = self.anim_now(&view, now, motion);
         let started = Instant::now();
         let layers = paint_with(&view, self.fonts.as_ref()?, &anim);
@@ -455,14 +459,13 @@ fn run() {
     let mut version = 0u64;
     loop {
         let now = Instant::now();
-        // The keyboard is read with one of this process's windows in front.
+        // The keyboard is read every pass. We do not gate it on `focused`:
+        // the foreground check can read false for a pass, and that blocked F4
+        // from ever toggling the menu. The withheld logic below still keeps the
+        // title from seeing menu keys while the menu is open.
         let focused = crate::poll::focused();
         let pad = pads.buttons();
-        let held = if focused {
-            Held::of_keys(crate::poll::held_keys())
-        } else {
-            Held::default()
-        };
+        let held = Held::of_keys(crate::poll::held_keys());
         if pad != 0 {
             app.note_pad(true);
         } else if focused {

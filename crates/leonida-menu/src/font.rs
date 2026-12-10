@@ -27,7 +27,8 @@ pub struct Glyph {
     pub alpha: Vec<u8>,
 }
 
-/// A face at one size: the printable ASCII characters.
+/// A face at one size: the printable ASCII characters, plus lazily
+/// rasterised non-ASCII glyphs (used for the Chinese localisation).
 #[derive(Clone, Debug, Default)]
 pub struct Atlas {
     /// Characters 32 to 126.
@@ -35,13 +36,37 @@ pub struct Atlas {
     /// Above and below the baseline, in pixels.
     pub ascent: i32,
     pub descent: i32,
+    /// Which face this atlas is (0 = Display, 1 = Body, 2 = Bold); needed
+    /// when a non-ASCII glyph is rasterised on demand.
+    pub face: u8,
+    /// The em size in pixels this atlas was built for.
+    pub px: u32,
+    /// Glyphs outside the ASCII range, keyed by Unicode code point.
+    pub extra: std::collections::HashMap<u32, Glyph>,
 }
 
 impl Atlas {
     /// The glyph of `c`; `?` for one it does not have.
     pub fn glyph(&self, c: char) -> Option<&Glyph> {
-        let at = |c: u32| c.checked_sub(32).and_then(|i| self.glyphs.get(i as usize));
-        at(c as u32).or_else(|| at(u32::from(b'?')))
+        let cu = u32::from(c);
+        if (32..=126).contains(&cu) {
+            if let Some(g) = self.glyphs.get((cu - 32) as usize) {
+                return Some(g);
+            }
+        } else if let Some(g) = self.extra.get(&cu) {
+            return Some(g);
+        }
+        self.glyphs.get(usize::from(b'?') - 32)
+    }
+
+    /// Inserts a lazily rasterised non-ASCII glyph.
+    pub fn put_extra(&mut self, c: char, glyph: Glyph) {
+        self.extra.insert(u32::from(c), glyph);
+    }
+
+    /// Whether the non-ASCII glyph of `c` is already cached.
+    pub fn has_extra(&self, c: char) -> bool {
+        self.extra.contains_key(&u32::from(c))
     }
 
     /// How wide `text` is.
@@ -122,6 +147,13 @@ impl FontSource for Dots {
             glyphs,
             ascent: 8 * dot as i32,
             descent: 2 * dot as i32,
+            face: match face {
+                Face::Display => 0,
+                Face::Body => 1,
+                Face::Bold => 2,
+            },
+            px,
+            extra: std::collections::HashMap::new(),
         }
     }
 }

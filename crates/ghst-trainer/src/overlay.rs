@@ -64,13 +64,17 @@ mod imp {
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GWL_EXSTYLE, GetClientRect,
-        GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindow,
+        GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindow,
         IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
-        ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WNDCLASSW, WS_EX_LAYERED,
+        SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WNDCLASSW, WS_EX_LAYERED,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     use crate::log::line as log;
+
+    /// Insert-after value that pins a window to the topmost band (HWND_TOPMOST).
+    const HWND_TOPMOST: isize = -1;
 
     /// Starts the overlay's thread.
     pub fn start() {
@@ -124,16 +128,6 @@ mod imp {
         // SAFETY: the callback above, with the search, which outlives the call.
         unsafe { EnumWindows(Some(each), &mut search as *mut Search as LPARAM) };
         search.best.map(|(_, hwnd)| hwnd)
-    }
-
-    /// Whether the window in front is one of this process's.
-    fn in_front() -> bool {
-        let mut pid = 0;
-        // SAFETY: plain queries; no window in front gives process 0.
-        unsafe {
-            GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
-            pid == GetCurrentProcessId()
-        }
     }
 
     /// The title's picture on the screen: top left, width, height.
@@ -271,6 +265,7 @@ mod imp {
         let mut game: Option<HWND> = None;
         let mut looked: Option<Instant> = None;
         let mut shown: Option<(u64, (i32, i32))> = None;
+        let mut last_top: Option<Instant> = None;
         let mut said = false;
         loop {
             pump();
@@ -285,8 +280,12 @@ mod imp {
                     log("overlay: the title's window found; F4 opens the menu");
                 }
             }
-            // Over another program (the title in the background) the menu is not shown.
-            let picture = game.filter(|_| in_front()).and_then(client);
+            // The picture is shown whenever the game window exists and is not minimized.
+            // We deliberately do NOT gate on `in_front()`: the foreground-window check is
+            // unstable while the game is running (it can read false for a pass), and gating
+            // on it hid a click-through, non-activating tool window for no real reason.
+            // `client()` already rejects a minimized window.
+            let picture = game.and_then(client);
             let frame = picture.and_then(|(_, _, _, h)| leonida_menu::frame(h as u32));
             match (picture, frame) {
                 (Some((x, y, w, _)), Some(frame)) => {
@@ -301,14 +300,32 @@ mod imp {
                         leonida_menu::knobs::menu_left(),
                     );
                     let at = (at.0 + frame.layers.slide, at.1);
+                    // Keep the layered window's contents current first...
                     if shown.is_none_or(|s| s != (frame.version, at)) {
                         let l = &frame.layers;
                         if show(hwnd, &super::compose(l), l.width, l.height, at, l.alpha) {
-                            if shown.is_none() {
-                                // SAFETY: our window.
-                                unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
-                            }
                             shown = Some((frame.version, at));
+                        }
+                    }
+                    // ...then guarantee visibility every pass, independent of whether the
+                    // picture changed. A layered window that missed its first ShowWindow
+                    // would otherwise never recover.
+                    if unsafe { IsWindowVisible(hwnd) } == 0 {
+                        // SAFETY: our window.
+                        unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+                    }
+                    // The game window is also topmost and re-asserts its z-order while it
+                    // runs, which can leave our layered window underneath it even though it
+                    // is "visible". Re-assert HWND_TOPMOST on a short cadence (and at once
+                    // when it first appears) so the menu stays above the picture. NOMOVE/
+                    // NOSIZE keep its placement; NOACTIVATE keeps it click-through.
+                    let due = last_top.is_none_or(|t| t.elapsed() >= Duration::from_millis(250));
+                    if due {
+                        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+                        // SAFETY: our window; HWND_TOPMOST is the fixed topmost insert-after.
+                        if unsafe { SetWindowPos(hwnd, HWND_TOPMOST as HWND, 0, 0, 0, 0, flags) } != 0
+                        {
+                            last_top = Some(Instant::now());
                         }
                     }
                 }

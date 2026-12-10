@@ -7,7 +7,7 @@
 use windows_sys::Win32::Graphics::Gdi::{
     ANTIALIASED_QUALITY, CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateFontW, DEFAULT_CHARSET,
     DEFAULT_PITCH, DeleteDC, DeleteObject, FIXED, FW_BLACK, FW_BOLD, FW_NORMAL, FW_SEMIBOLD,
-    GGO_GRAY8_BITMAP, GLYPHMETRICS, GetGlyphOutlineW, GetTextMetricsW, MAT2, OUT_TT_PRECIS,
+    GGO_GRAY8_BITMAP, GLYPHMETRICS, GetGlyphOutlineW, GetTextMetricsW, HDC, MAT2, OUT_TT_PRECIS,
     SelectObject, TEXTMETRICW,
 };
 
@@ -33,13 +33,13 @@ impl FontSource for Gdi {
         };
         tries
             .iter()
-            .find_map(|&(name, weight)| made(name, weight as i32, px))
+            .find_map(|&(name, weight)| made(face, name, weight as i32, px))
             .unwrap_or_else(|| crate::font::Dots.atlas(face, px))
     }
 }
 
 /// `name` at `px` pixels of em height, or `None` if GDI made nothing.
-fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
+fn made(face: Face, name: &str, weight: i32, px: u32) -> Option<Atlas> {
     let name = wide(name);
     let identity = MAT2 {
         eM11: FIXED { fract: 0, value: 1 },
@@ -80,52 +80,7 @@ fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
         GetTextMetricsW(dc, &mut metrics);
         let mut glyphs = Vec::with_capacity(95);
         for c in 32u32..=126 {
-            let mut gm: GLYPHMETRICS = std::mem::zeroed();
-            let size = GetGlyphOutlineW(
-                dc,
-                c,
-                GGO_GRAY8_BITMAP,
-                &mut gm,
-                0,
-                std::ptr::null_mut(),
-                &identity,
-            );
-            if size == GDI_ERROR {
-                glyphs.push(Glyph::default());
-                continue;
-            }
-            let (w, h) = (gm.gmBlackBoxX, gm.gmBlackBoxY);
-            let mut alpha = Vec::new();
-            if size > 0 && w > 0 && h > 0 {
-                let mut raw = vec![0u8; size as usize];
-                GetGlyphOutlineW(
-                    dc,
-                    c,
-                    GGO_GRAY8_BITMAP,
-                    &mut gm,
-                    size,
-                    raw.as_mut_ptr().cast(),
-                    &identity,
-                );
-                // Rows of one byte a pixel, 0 to 64, each padded to four bytes.
-                let pitch = (w as usize).next_multiple_of(4);
-                alpha = (0..h as usize)
-                    .flat_map(|y| {
-                        raw[y * pitch..y * pitch + w as usize]
-                            .iter()
-                            .map(|&v| (u32::from(v.min(64)) * 255 / 64) as u8)
-                    })
-                    .collect();
-            }
-            let blank = alpha.is_empty();
-            glyphs.push(Glyph {
-                width: if blank { 0 } else { w },
-                height: if blank { 0 } else { h },
-                left: gm.gmptGlyphOrigin.x,
-                top: gm.gmptGlyphOrigin.y,
-                advance: i32::from(gm.gmCellIncX),
-                alpha,
-            });
+            glyphs.push(rasterise(dc, c, &identity));
         }
         SelectObject(dc, old);
         DeleteObject(font);
@@ -137,7 +92,123 @@ fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
             glyphs,
             ascent: metrics.tmAscent,
             descent: metrics.tmDescent,
+            face: match face {
+                Face::Display => 0,
+                Face::Body => 1,
+                Face::Bold => 2,
+            },
+            px,
+            extra: std::collections::HashMap::new(),
         })
+    }
+}
+
+/// Rasterises one code point already selected into `dc` (GGO_GRAY8, 65
+/// levels of grey); a blank glyph when GDI has nothing for it.
+fn rasterise(dc: HDC, c: u32, identity: &MAT2) -> Glyph {
+    // SAFETY: caller owns the DC and a selected font; the second call's
+    // buffer is exactly the size the first call asked for.
+    unsafe {
+        let mut gm: GLYPHMETRICS = std::mem::zeroed();
+        let size = GetGlyphOutlineW(
+            dc,
+            c,
+            GGO_GRAY8_BITMAP,
+            &mut gm,
+            0,
+            std::ptr::null_mut(),
+            identity,
+        );
+        if size == GDI_ERROR {
+            return Glyph::default();
+        }
+        let (w, h) = (gm.gmBlackBoxX, gm.gmBlackBoxY);
+        let mut alpha = Vec::new();
+        if size > 0 && w > 0 && h > 0 {
+            let mut raw = vec![0u8; size as usize];
+            GetGlyphOutlineW(
+                dc,
+                c,
+                GGO_GRAY8_BITMAP,
+                &mut gm,
+                size,
+                raw.as_mut_ptr().cast(),
+                identity,
+            );
+            // Rows of one byte a pixel, 0 to 64, each padded to four bytes.
+            let pitch = (w as usize).next_multiple_of(4);
+            alpha = (0..h as usize)
+                .flat_map(|y| {
+                    raw[y * pitch..y * pitch + w as usize]
+                        .iter()
+                        .map(|&v| (u32::from(v.min(64)) * 255 / 64) as u8)
+                })
+                .collect();
+        }
+        let blank = alpha.is_empty();
+        Glyph {
+            width: if blank { 0 } else { w },
+            height: if blank { 0 } else { h },
+            left: gm.gmptGlyphOrigin.x,
+            top: gm.gmptGlyphOrigin.y,
+            advance: i32::from(gm.gmCellIncX),
+            alpha,
+        }
+    }
+}
+
+/// Rasterises one non-ASCII code point for the Chinese localisation.
+/// Segoe UI holds no CJK glyphs, so Microsoft YaHei (installed with every
+/// Windows 10/11) is used, bold for the Display and Bold faces.
+pub fn extra_glyph(face: Face, px: u32, c: char) -> Option<Glyph> {
+    let name = wide("Microsoft YaHei");
+    let weight = match face {
+        Face::Body => FW_NORMAL,
+        Face::Display | Face::Bold => FW_BOLD,
+    };
+    let identity = MAT2 {
+        eM11: FIXED { fract: 0, value: 1 },
+        eM12: FIXED { fract: 0, value: 0 },
+        eM21: FIXED { fract: 0, value: 0 },
+        eM22: FIXED { fract: 0, value: 1 },
+    };
+    // SAFETY: private memory DC and font, freed on every path; the glyph
+    // query follows the same two-call contract as `made`.
+    unsafe {
+        let dc = CreateCompatibleDC(std::ptr::null_mut());
+        if dc.is_null() {
+            return None;
+        }
+        let font = CreateFontW(
+            -(px as i32),
+            0,
+            0,
+            0,
+            weight as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET as u32,
+            OUT_TT_PRECIS as u32,
+            CLIP_DEFAULT_PRECIS as u32,
+            ANTIALIASED_QUALITY as u32,
+            DEFAULT_PITCH as u32,
+            name.as_ptr(),
+        );
+        if font.is_null() {
+            DeleteDC(dc);
+            return None;
+        }
+        let old = SelectObject(dc, font);
+        let glyph = rasterise(dc, c as u32, &identity);
+        SelectObject(dc, old);
+        DeleteObject(font);
+        DeleteDC(dc);
+        if glyph.alpha.is_empty() {
+            None
+        } else {
+            Some(glyph)
+        }
     }
 }
 

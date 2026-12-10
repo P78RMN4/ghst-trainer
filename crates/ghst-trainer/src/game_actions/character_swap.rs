@@ -52,6 +52,8 @@ const REQUEST_MODEL: u64 = 0x9DB9_03CF_05D7_01C5;
 const HAS_MODEL_LOADED: u64 = 0x622A_2E49_ED7C_4747;
 const SET_MODEL_AS_NO_LONGER_NEEDED: u64 = 0xD742_B065_B526_9106;
 const SET_ENTITY_AS_MISSION_ENTITY: u64 = 0xF7D1_A791_23E6_3D77;
+/// `SET_ENTITY_VISIBLE(entity, bool)`: forces an entity's visible flag.
+const SET_ENTITY_VISIBLE: u64 = 0x37B2_7ED0_E86B_4B03;
 /// `DELETE_PED(Ped*)`: takes the address of the 16-byte reference (modpapi/scripthook-vi `docs/TRAINER.md:299`).
 const DELETE_PED: u64 = 0x066C_9A3A_33F1_0EBF;
 
@@ -579,6 +581,11 @@ impl Game {
             unsafe { self.delete_made(p) };
             return fail("Not switched: the game did not switch.".into());
         }
+        // The ped can be created a pass before its drawable is fully streamed,
+        // which leaves the newly controlled character invisible (common for the
+        // cutscene "cs_" models). Explicitly mark it visible once it is the
+        // player ped.
+        let _ = unsafe { self.native(SET_ENTITY_VISIBLE, &[p[0], p[1], 1]) };
         // A ped GHST made before, that you are leaving, is removed; one from the world stays.
         if let Some(old) = self.remember(me, p, true, hash) {
             // SAFETY: forwarded.

@@ -1,5 +1,22 @@
 # GHST Trainer
 
+> ## 简体中文汉化版（Simplified Chinese Localisation）
+>
+> 本仓库是 [ghstace/ghst-trainer](https://github.com/ghstace/ghst-trainer) 的**简体中文汉化分支**，基于 GPL-3.0 许可发布，原作者版权与 LICENSE 完整保留。
+>
+> **汉化与适配内容**：
+> - 全界面简体中文（十个标签页、所有行标签、帮助、搜索框、反馈与按键图例），并改造字体以按需调用系统「微软雅黑」渲染中文。
+> - 修复 F4 菜单不显示（去除不稳定的前台焦点门控）。
+> - 适配全屏：通过 `user.env`（`LARP_DISPLAY_MODE=borderless`）使用无边框窗口，并让菜单窗口定时强制置顶。
+> - 修复标签页图标、切换 NPC 后人物透明等问题。
+> - 已内置官方全部预览图（车辆 312 张、武器 53 张）。
+>
+> **快速安装（Larp）**：到本仓库 [Releases](https://github.com/P78RMN4/ghst-trainer/releases) 下载一键安装包，解压后把 `mods` 文件夹内容放到 Larp 根目录的 `mods` 中，重启游戏按 **F4** 即可。详见包内《使用说明.md》。
+>
+> 仅单机、不联网。请勿与 ViceHook/ViceMenu、gta6master、Leila's menu 等其他训练器同时运行。
+
+---
+
 A trainer menu as a drop-in mod DLL for [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA),
 on an F4 menu with Pixel's Afterimage look (an ink-glass panel, ecto and sodium accents, no purple). You don't patch
 VIctory: VIctory loads every DLL in its mods folder before the game starts.

@@ -266,6 +266,38 @@ impl Bindings {
             .collect::<Vec<_>>()
             .join(", ")
     }
+
+    /// Chinese version of [`describe`]: `chord 中文名` pairs.
+    pub fn describe_zh(&self) -> String {
+        ACTIONS
+            .iter()
+            .zip(&self.0)
+            .map(|(a, c)| {
+                format!(
+                    "{} {}",
+                    c.map_or("已关闭".into(), Chord::name),
+                    action_label_zh(a.name)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("，")
+    }
+}
+
+/// Chinese display name of a hotkey action (the ini key stays English).
+pub fn action_label_zh(name: &str) -> &str {
+    match name {
+        "spawn_vehicle" => "生成车辆",
+        "give_weapons" => "给予全套武器",
+        "clear_wanted" => "清除通缉与案底",
+        "never_wanted" => "永不通缉",
+        "invincible" => "无敌模式",
+        "spawn_companion" => "生成同伴",
+        "spawn_prop" => "生成道具",
+        "inspect" => "检查",
+        "look" => "我在看什么",
+        _ => name,
+    }
 }
 
 static BINDINGS: std::sync::OnceLock<Bindings> = std::sync::OnceLock::new();

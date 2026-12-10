@@ -1538,13 +1538,13 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             let name = viper::config().vehicle.clone();
             asked(
                 Request::Spawn(model_key(&name)),
-                format!("Asked the title's vehicle spawn for {name}."),
+                format!("已请求生成载具 {name}。"),
             )
         }
-        ("world.inspect", _) => asked(Request::Info, "Written to ghst-trainer.log.".into()),
+        ("world.inspect", _) => asked(Request::Info, "已写入 ghst-trainer.log。".into()),
         ("weather.natural", _) => asked(
             Request::WeatherFree,
-            "Asked for the weather to follow its cycle.".into(),
+            "已请求天气恢复自然循环。".into(),
         ),
         (id, _) if TIMES.iter().any(|(row, _, _)| *row == id) => {
             let (_, label, hour) = TIMES
@@ -1558,56 +1558,56 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
                     minute: 0,
                     second: 0,
                 },
-                format!("Asked for {label} ({hour}:00)."),
+                format!("已切换到{label}（{hour}:00）。"),
             )
         }
         (id, _) if id.starts_with(MODEL_PREFIX) => {
             let name = &id[MODEL_PREFIX.len()..];
             asked(
                 Request::Spawn(model_key(name)),
-                format!("Asked the title's vehicle spawn for {name}."),
+                format!("已请求生成载具 {name}。"),
             )
         }
         ("weapons.pickup", Value::Bool(on)) => leonida_menu::config::set_weapon_pickups(on)
             .map(|()| {
                 Some(format!(
-                    "Weapons will be {}.",
+                    "武器将{}。",
                     if on {
-                        "dropped as pickups at your feet"
+                        "作为可拾取物丢到你脚边"
                     } else {
-                        "given into your inventory"
+                        "直接放入你的背包"
                     }
                 ))
             })
-            .map_err(|why| format!("The setting was changed for this session only: {why}"))
+            .map_err(|why| format!("该设置仅本次运行有效：{why}"))
             .or_else(|why| {
                 Ok(Some(format!(
-                    "Weapons will be {} ({why}).",
+                    "武器将{}（{why}）。",
                     if on {
-                        "dropped as pickups"
+                        "作为可拾取物丢到脚边"
                     } else {
-                        "given to you"
+                        "直接给你"
                     }
                 )))
             }),
         ("swap.lead", _) => asked(
             Request::Character(character_swap::Swap::Lead),
-            "Asked to switch to the other lead (Jason or Lucia).".into(),
+            "已请求切换到另一位主角（杰森或露西娅）。".into(),
         ),
         ("swap.nearest", _) => asked(
             Request::Character(character_swap::Swap::Nearest),
-            "Asked to play as the nearest person.".into(),
+            "已请求扮演最近的人。".into(),
         ),
         ("ped.yourself", _) => asked(
             Request::Character(character_swap::Swap::Back),
-            "Asked to switch back to your own character.".into(),
+            "已请求切回你自己的角色。".into(),
         ),
         (id, _) if ped_hash(id).is_some() => {
             let hash = ped_hash(id).unwrap();
             asked(
                 Request::Character(character_swap::Swap::Model(hash)),
                 format!(
-                    "Asked to play as {}.",
+                    "已请求扮演 {}。",
                     leonida_menu::peds::ped_of(hash)
                         .map_or_else(|| format!("{hash:#018x}"), |p| p.name.to_owned())
                 ),
@@ -1618,22 +1618,22 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             // Shown at once; the title's answer replaces it at its next update.
             WANTED.store(level, Ordering::Relaxed);
             let note = if NEVER_WANTED.load(Ordering::Relaxed) && level > 0 {
-                " Never wanted is on, so it is cleared again at once: turn Never wanted off first."
+                " 永不通缉已开启，通缉等级会立即被再次清除：请先关闭永不通缉。"
             } else {
                 ""
             };
             asked(
                 Request::Wanted(level),
-                format!("Asked for wanted level {level}.{note}"),
+                format!("已请求通缉等级 {level}。{note}"),
             )
         }
         ("teleport.vehicle_waypoint", _) => asked(
             Request::TeleportVehicle,
-            "Asked to move your vehicle to the road nearest the waypoint (tpveh: lines in the log).".into(),
+            "已请求把你的载具移动到导航点最近的道路（日志中的 tpveh: 行）。".into(),
         ),
         ("player.heat_clear", _) => asked(
             Request::HeatClear,
-            "Asked to clear the wanted level and the heat.".into(),
+            "已请求清除通缉等级与案底。".into(),
         ),
         ("player.god", Value::Bool(on)) => {
             // Shown at once; kept up on the title's thread while on.
@@ -1641,9 +1641,9 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             asked(
                 Request::God(on),
                 if on {
-                    "God mode: the title is asked to make the player invincible."
+                    "无敌模式：已请求让玩家无敌。"
                 } else {
-                    "God mode off."
+                    "无敌模式已关闭。"
                 }
                 .into(),
             )
@@ -1652,25 +1652,25 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             NEVER_WANTED.store(on, Ordering::Relaxed);
             Ok(Some(
                 if on {
-                    "The wanted level is cleared whenever it rises."
+                    "通缉等级一旦上升就会被清除。"
                 } else {
-                    "The wanted level is the title's again."
+                    "通缉等级恢复为游戏默认。"
                 }
                 .into(),
             ))
         }
         ("time.hour", Value::Number(hour)) => {
             let hour = (hour.round() as i32).rem_euclid(24);
-            asked(Request::Hour(hour), format!("Asked for {hour}:00."))
+            asked(Request::Hour(hour), format!("已请求设置为 {hour}:00。"))
         }
-        ("time.forward", _) => asked(Request::Hours(1), "Asked for an hour on.".into()),
-        ("time.back", _) => asked(Request::Hours(-1), "Asked for an hour back.".into()),
+        ("time.forward", _) => asked(Request::Hours(1), "已请求前进一小时。".into()),
+        ("time.back", _) => asked(Request::Hours(-1), "已请求后退一小时。".into()),
         ("time.paused", Value::Bool(on)) => asked(
             Request::ClockPaused(on),
             if on {
-                "Asked for the clock to stop."
+                "已请求让时钟停止。"
             } else {
-                "Asked for the clock to run."
+                "已请求让时钟继续走。"
             }
             .into(),
         ),
@@ -1678,28 +1678,28 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             CLOCK_SYNC.store(on, Ordering::Relaxed);
             Ok(Some(
                 if on {
-                    "The time of day follows the PC's clock."
+                    "一天中的时间跟随电脑时钟。"
                 } else {
-                    "The time of day is the title's again."
+                    "时间恢复为游戏默认。"
                 }
                 .into(),
             ))
         }
         ("weather.type", Value::Index(choice)) => {
             let Some(&(name, hash)) = WEATHERS.get(choice) else {
-                return Some(Err("No such weather.".into()));
+                return Some(Err("没有这种天气。".into()));
             };
             match game
                 .weather()
                 .map(|w| (index_of(&w.hashes, hash), w.hashes.len()))
             {
                 Some((Some(index), _)) => {
-                    asked(Request::Weather(index as u32), format!("Asked for {name}."))
+                    asked(Request::Weather(index as u32), format!("已请求天气：{name}。"))
                 }
                 Some((None, count)) => Err(format!(
-                    "The title has no weather type named {name} (it has {count} types)."
+                    "游戏没有名为 {name} 的天气类型（共有 {count} 种）。"
                 )),
-                None => Err("The title's weather types are not loaded.".into()),
+                None => Err("游戏的天气类型尚未加载。".into()),
             }
         }
         ("weather.freeze", Value::Bool(on)) => asked(
@@ -1709,9 +1709,9 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
                 Request::WeatherFree
             },
             if on {
-                "Asked for the weather to stay as it is."
+                "已请求让天气保持当前状态。"
             } else {
-                "Asked for the weather to run again."
+                "已请求让天气恢复自然变化。"
             }
             .into(),
         ),
@@ -2104,9 +2104,9 @@ unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
         ("CLEAR_PLAYER_WANTED_LEVEL", CLEAR_PLAYER_WANTED_LEVEL),
     ] {
         let found = if game.natives.find(hash).is_some() {
-            "found"
+            "已找到"
         } else {
-            "NOT found (its items stay dimmed)"
+            "未找到（相关菜单项保持灰色）"
         };
         log(&format!("game actions: native {name} {found}"));
     }
